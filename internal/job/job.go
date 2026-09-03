@@ -1,0 +1,25 @@
+package job
+
+import (
+	"encoding/json"
+	"time"
+)
+
+type Status string
+
+const (
+	StatusPending    Status = "pending"
+	StatusProcessing Status = "processing"
+	StatusCompleted  Status = "completed"
+	StatusFailed     Status = "failed"
+)
+
+type Job struct {
+	ID        string
+	Type      string
+	Payload   json.RawMessage
+	Status    Status
+	Error     string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
