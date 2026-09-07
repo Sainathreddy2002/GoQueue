@@ -1,23 +1,34 @@
 package main
 
 import (
+	"context"
 	"goqueue/internal/api"
 	"goqueue/internal/queue"
 	"goqueue/internal/worker"
 	"log"
 	"net/http"
+	"os"
+	"os/signal"
+	"time"
 
 	"github.com/rs/cors"
 )
 
 func main() {
+
+	//create a context
+
+	ctx, cancel := context.WithCancel(context.Background())
 	q := queue.NewMemoryQueue()
 	apiHandler := api.NewHandler(q)
-	worker.StartPool(q, 3)
+	worker.StartPool(q, 3, ctx)
+	worker.StartRequeue(q, 5*time.Second, ctx)
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("POST /addJob", apiHandler.AddJob)
 	mux.HandleFunc("GET /job", apiHandler.GetJob)
+	mux.HandleFunc("GET /failedJobs", apiHandler.ListFailed)
+	mux.HandleFunc("POST /retryJob/{id}", apiHandler.RetryFailed)
 
 	corsHandler := cors.New(cors.Options{
 		AllowedOrigins: []string{"*"},
@@ -29,9 +40,16 @@ func main() {
 		Addr:    ":8000",
 		Handler: corsHandler,
 	}
+	go func() {
+		log.Println("Server started on 8000")
+		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("Server error: %v", err)
+		}
+	}()
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt)
 
-	log.Println("Server started on 8000")
-	if err := server.ListenAndServe(); err != nil {
-		log.Fatalf("Server error: %v", err)
-	}
+	<-stop
+	cancel()
+	server.Shutdown(context.Background())
 }

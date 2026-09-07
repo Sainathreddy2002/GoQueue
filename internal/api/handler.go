@@ -48,3 +48,23 @@ func (h *Handler) AddJob(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"id": id, "status": string(job.StatusPending)})
 }
+
+func (h *Handler) ListFailed(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	failedJobs := h.q.ListFailed()
+	json.NewEncoder(w).Encode(map[string][]*job.Job{"jobs": failedJobs})
+}
+
+func (h *Handler) RetryFailed(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		http.Error(w, "invalid id", http.StatusBadRequest)
+		return
+	}
+	msg, err := h.q.RetryFailedJob(id)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	json.NewEncoder(w).Encode(msg)
+}
