@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func Run(q *queue.MemoryQueue, c context.Context) error {
+func Run(q *queue.PostgresQueue, c context.Context) error {
 	for {
 		if c.Err() != nil {
 			return nil
@@ -24,24 +24,24 @@ func Run(q *queue.MemoryQueue, c context.Context) error {
 		//Do something with job data
 
 		if jobData.Type == "fail" {
-			q.Fail(jobData.ID)
+			q.FailJob(jobData.ID)
 		} else {
-			q.Complete(jobData.ID)
+			q.CompleteJob(jobData.ID)
 		}
 	}
 }
 
-func RunRequeueStuck(q *queue.MemoryQueue, d time.Duration, c context.Context) {
+func RunRequeueStuck(q *queue.PostgresQueue, d time.Duration, c context.Context) {
 	for {
 		if c.Err() != nil {
 			return
 		}
-		q.RequeueStuck(d)
+		q.Requeue(d)
 		time.Sleep(100 * time.Millisecond)
 		continue
 	}
 }
-func RunRequeueFailed(q *queue.MemoryQueue, c context.Context) {
+func RunRequeueFailed(q *queue.PostgresQueue, c context.Context) {
 	for {
 		if c.Err() != nil {
 			return
@@ -52,13 +52,13 @@ func RunRequeueFailed(q *queue.MemoryQueue, c context.Context) {
 	}
 }
 
-func StartPool(queue *queue.MemoryQueue, n int, c context.Context) {
+func StartPool(queue *queue.PostgresQueue, n int, c context.Context) {
 	for range n {
 		go Run(queue, c)
 	}
 }
 
-func StartRequeue(queue *queue.MemoryQueue, d time.Duration, c context.Context) {
+func StartRequeue(queue *queue.PostgresQueue, d time.Duration, c context.Context) {
 	go RunRequeueStuck(queue, d, c)
 	go RunRequeueFailed(queue, c)
 }

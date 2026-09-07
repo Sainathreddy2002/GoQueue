@@ -2,7 +2,10 @@ package queue
 
 import (
 	"database/sql"
+	"errors"
 	"goqueue/internal/job"
+	"math"
+	"time"
 )
 
 type PostgresQueue struct {
@@ -15,10 +18,132 @@ func NewPostgresQueue(db *sql.DB) *PostgresQueue {
 	}
 }
 
-func (db *PostgresQueue) Enqueue(j job.Job) (string, job.Status, error) {
-	_, err := db.db.Exec(`insert into jobs (id,type,payload,status,created_at,updated_at,error,max_retry,retry_attempts) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, j.ID, j.Type, j.Payload, j.Status, j.CreatedAt, j.UpdatedAt, j.Error, j.MaxRetry, j.RetryAttempts)
+func (q *PostgresQueue) Enqueue(j job.Job) (string, job.Status, error) {
+	payloadDb := j.Payload
+	if payloadDb == nil {
+		payloadDb = []byte("{}")
+	}
+	_, err := q.db.Exec(`insert into jobs (id,type,payload,status,created_at,updated_at,error,max_retry,retry_attempts) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, j.ID, j.Type, payloadDb, job.StatusPending, time.Now(), time.Now(), j.Error, 4, 0)
 	if err != nil {
 		return "", "", err
 	}
-	return j.ID, j.Status, nil
+	return j.ID, job.StatusPending, nil
+}
+
+func (q *PostgresQueue) Get(id string) (job.Job, error) {
+	var j job.Job
+	var started_at sql.NullTime
+	err := q.db.QueryRow(`Select id,payload,type,status,created_at,updated_at,error,max_retry,retry_attempts,started_at from jobs where id=$1`).Scan(&j.ID, &j.Payload, &j.Type, &j.Status, &j.CreatedAt, &j.UpdatedAt, &j.Error, &j.MaxRetry, &j.RetryAttempts, &started_at)
+	if err != nil {
+		return job.Job{}, err
+	}
+	if started_at.Valid {
+		j.StartedAt = started_at.Time
+	} else {
+		j.StartedAt = time.Time{}
+	}
+	return j, nil
+}
+
+func (q *PostgresQueue) Claim() (job.Job, error) {
+	tx, txErr := q.db.Begin()
+	if txErr != nil {
+		return job.Job{}, txErr
+	}
+	var id string
+	err := tx.QueryRow(`select id from jobs where status='pending' for update skip locked limit 1`).Scan(&id)
+	if err != nil {
+		tx.Rollback()
+		if err == sql.ErrNoRows {
+			return job.Job{}, NoJobToClaimErr
+		}
+		return job.Job{}, err
+	}
+	_, updateErr := tx.Exec(`update jobs  set updated_at=$1,status=$2,started_at=$3 where id=$4`, time.Now(), job.StatusProcessing, time.Now(), id)
+	if updateErr != nil {
+		tx.Rollback()
+		return job.Job{}, updateErr
+	}
+	tx.Commit()
+	j, err := q.Get(id)
+	if err != nil {
+		return job.Job{}, err
+	}
+	return j, nil
+}
+
+func (q *PostgresQueue) CompleteJob(id string) error {
+	_, err := q.db.Exec(`Update jobs set status=$1,updated_at=$2 where id=$3 and status=$4`, job.StatusCompleted, time.Now(), id, job.StatusProcessing)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+func (q *PostgresQueue) FailJob(id string) error {
+	j, getErr := q.Get(id)
+	if getErr != nil {
+		return getErr
+	}
+	if j.MaxRetry > j.RetryAttempts {
+		j.RetryAttempts = j.RetryAttempts + 1
+		j.Status = job.StatusRetrying
+		delay := math.Pow(2, float64(j.RetryAttempts-1))
+		j.AvailableAt = time.Now().Add(time.Second * time.Duration(delay))
+	} else {
+		j.Status = job.StatusFailed
+	}
+	j.UpdatedAt = time.Now()
+	_, err := q.db.Exec(`update jobs set status=$1,retry_attempts=$2,available_at=$3,updated_at=$4 where id=$5`, j.Status, j.RetryAttempts, j.AvailableAt, j.UpdatedAt, j.ID)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+func (q *PostgresQueue) Requeue(timeout time.Duration) error {
+	_, err := q.db.Exec(`update jobs set started_at=NULL, updated_at=NOW(),status='pending' where status='processing' and started_at<NOW()-($1* INTERVAL '1 second')`, timeout.Seconds())
+	return err
+}
+
+func (q *PostgresQueue) RequeueFailed() error {
+	_, err := q.db.Exec(`update jobs set status='pending',available_at=NULL,updated_at=NOW() where status='retrying' and max_retry> retry_attempts and available_at<=NOW()`)
+	if err != nil {
+		return err
+	}
+	_, err1 := q.db.Exec(`update jobs set status='failed',updated_at=NOW(),available_at=NULL where status='retrying' and max_retry=retry_attempts`)
+	return err1
+}
+
+func (q *PostgresQueue) ListFailed() ([]job.Job, error) {
+	rows, err := q.db.Query(`select id,type,payload,error from jobs where status=$1 and max_retry=retry_attempts`, job.StatusFailed)
+	if err != nil {
+		return []job.Job{}, err
+	}
+	var jobList []job.Job
+	defer rows.Close()
+	for rows.Next() {
+		var j job.Job
+		scanErr := rows.Scan(&j.ID, &j.Type, &j.Payload, &j.Error)
+		if scanErr != nil {
+			return []job.Job{}, scanErr
+		}
+		jobList = append(jobList, j)
+	}
+	return jobList, nil
+}
+
+func (q *PostgresQueue) RetryFailedJob(id string) (string, error) {
+	result, err := q.db.Exec(`update jobs set status=$1,retry_attempts=0 where id=$2 and status='failed' and max_retry=retry_attempts`, job.StatusPending, id)
+	if err != nil {
+		return "", err
+	}
+	rows, rowErr := result.RowsAffected()
+	if rowErr != nil {
+		return "", rowErr
+	}
+	if rows == 0 {
+		return "", errors.New("Max retries not reached yet")
+	}
+	return "success", nil
 }

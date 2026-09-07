@@ -28,7 +28,7 @@ func main() {
 	}
 	log.Println("db ok")
 	ctx, cancel := context.WithCancel(context.Background())
-	q := queue.NewMemoryQueue()
+	q := queue.NewPostgresQueue(db)
 	apiHandler := api.NewHandler(q)
 	worker.StartPool(q, 3, ctx)
 	worker.StartRequeue(q, 5*time.Second, ctx)

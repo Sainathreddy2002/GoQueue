@@ -10,10 +10,10 @@ import (
 )
 
 type Handler struct {
-	q *queue.MemoryQueue
+	q *queue.PostgresQueue
 }
 
-func NewHandler(q *queue.MemoryQueue) *Handler {
+func NewHandler(q *queue.PostgresQueue) *Handler {
 	return &Handler{
 		q: q,
 	}
@@ -40,19 +40,27 @@ func (h *Handler) AddJob(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	h.q.Enqueue(job.Job{
+	_, _, err := h.q.Enqueue(job.Job{
 		ID:      id,
 		Payload: enqueueReq.Payload,
 		Type:    enqueueReq.Type,
 	})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"id": id, "status": string(job.StatusPending)})
 }
 
 func (h *Handler) ListFailed(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	failedJobs := h.q.ListFailed()
-	json.NewEncoder(w).Encode(map[string][]*job.Job{"jobs": failedJobs})
+	failedJobs, err := h.q.ListFailed()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	json.NewEncoder(w).Encode(map[string][]job.Job{"jobs": failedJobs})
 }
 
 func (h *Handler) RetryFailed(w http.ResponseWriter, r *http.Request) {
