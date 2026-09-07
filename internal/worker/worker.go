@@ -20,7 +20,6 @@ func Run(q *queue.MemoryQueue) error {
 		//Do something with job data
 
 		q.Complete(jobData.ID)
-		// return nil
 	}
 }
 

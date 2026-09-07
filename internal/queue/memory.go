@@ -22,7 +22,7 @@ func NewMemoryQueue() *MemoryQueue {
 	}
 }
 
-func (m *MemoryQueue) Enqueue(j job.Job) {
+func (m *MemoryQueue) Enqueue(j job.Job) (string, job.Status) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	val, ok := m.jobs[j.ID]
@@ -36,10 +36,11 @@ func (m *MemoryQueue) Enqueue(j job.Job) {
 			UpdatedAt: time.Now(),
 			Error:     j.Error,
 		}
-		return
+		return j.ID, job.StatusPending
 	}
 	val.Status = job.StatusPending
 	m.jobs[j.ID] = val
+	return j.ID, job.StatusPending
 }
 
 func (m *MemoryQueue) Get(id string) (job.Job, error) {
