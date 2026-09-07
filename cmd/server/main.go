@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"goqueue/internal/api"
 	"goqueue/internal/queue"
 	"goqueue/internal/worker"
@@ -11,13 +12,21 @@ import (
 	"os/signal"
 	"time"
 
+	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/rs/cors"
 )
 
 func main() {
 
 	//create a context
-
+	db, err := sql.Open("pgx", "postgres://sainath@localhost/goqueue?sslmode=disable")
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := db.Ping(); err != nil {
+		log.Fatal(err) // real connection check
+	}
+	log.Println("db ok")
 	ctx, cancel := context.WithCancel(context.Background())
 	q := queue.NewMemoryQueue()
 	apiHandler := api.NewHandler(q)
