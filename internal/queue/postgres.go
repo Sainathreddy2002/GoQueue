@@ -55,7 +55,7 @@ func (q *PostgresQueue) Claim() (job.Job, error) {
 		return job.Job{}, txErr
 	}
 	var id string
-	err := tx.QueryRow(`select id from jobs where status='pending' and (available_at IS NULL or available_at<=NOW()) order by priority ASC, created_at ASC for update skip locked limit 1`).Scan(&id)
+	err := tx.QueryRow(`select id from jobs where status='pending' and (available_at IS NULL or available_at<=NOW()) order by GREATEST(1,priority-FLOOR(EXTRACT(EPOCH FROM(NOW()-created_at))/30)) ASC, created_at ASC for update skip locked limit 1`).Scan(&id)
 	if err != nil {
 		tx.Rollback()
 		if err == sql.ErrNoRows {
