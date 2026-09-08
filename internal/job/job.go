@@ -16,17 +16,18 @@ const (
 )
 
 type Job struct {
-	ID            string
-	Type          string
-	Payload       json.RawMessage
-	Status        Status
-	Error         string
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-	StartedAt     time.Time
-	MaxRetry      int
-	RetryAttempts int
-	AvailableAt   time.Time
-	Priority      int
-	QueueName     string
+	ID             string
+	Type           string
+	Payload        json.RawMessage
+	Status         Status
+	Error          string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	StartedAt      time.Time
+	MaxRetry       int
+	RetryAttempts  int
+	AvailableAt    time.Time
+	Priority       int
+	QueueName      string
+	IdempotencyKey string
 }

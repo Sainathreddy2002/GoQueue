@@ -23,15 +23,41 @@ func (q *PostgresQueue) Enqueue(j job.Job) (string, job.Status, error) {
 	if payloadDb == nil {
 		payloadDb = []byte("{}")
 	}
+	var idempotencyKey any
+	idempotencyKey = j.IdempotencyKey
+	if idempotencyKey == "" {
+		idempotencyKey = nil
+	}
 	priority := j.Priority
 	if priority == 0 {
 		priority = 2
 	}
-	_, err := q.db.Exec(`insert into jobs (id,type,payload,status,created_at,updated_at,error,max_retry,retry_attempts,available_at,priority,queue_name) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, j.ID, j.Type, payloadDb, job.StatusPending, time.Now(), time.Now(), j.Error, 4, 0, j.AvailableAt, priority, j.QueueName)
+	_, err := q.db.Exec(`insert into jobs (id,type,payload,status,created_at,updated_at,error,max_retry,retry_attempts,available_at,priority,queue_name,idempotency_key) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, j.ID, j.Type, payloadDb, job.StatusPending, time.Now(), time.Now(), j.Error, 4, 0, j.AvailableAt, priority, j.QueueName, idempotencyKey)
 	if err != nil {
 		return "", "", err
 	}
 	return j.ID, job.StatusPending, nil
+}
+
+func (q *PostgresQueue) CheckIfIdempotencyKeyExists(idempotency_key string) (string, bool, error) {
+	if idempotency_key == "" {
+		return "", false, nil
+	}
+	var key string
+	var id string
+	err := q.db.QueryRow(`select id,idempotency_key from jobs where idempotency_key=$1`, idempotency_key).Scan(&id, &key)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	if key != idempotency_key {
+		return "", false, errors.New("No match found")
+	} else {
+		return id, true, nil
+	}
+
 }
 
 func (q *PostgresQueue) Get(id string) (job.Job, error) {

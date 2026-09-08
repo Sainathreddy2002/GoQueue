@@ -35,15 +35,26 @@ func (h *Handler) GetJob(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) AddJob(w http.ResponseWriter, r *http.Request) {
 	var allowedNames = []string{"email", "default", "something"}
 	var enqueueReq struct {
-		Type         string          `json:"type"`
-		Payload      json.RawMessage `json:"payload"`
-		DelaySeconds int             `json:"delay_seconds"`
-		Priority     int             `json:"priority"`
-		QueueName    string          `json:"queue_name"`
+		Type           string          `json:"type"`
+		Payload        json.RawMessage `json:"payload"`
+		DelaySeconds   int             `json:"delay_seconds"`
+		Priority       int             `json:"priority"`
+		QueueName      string          `json:"queue_name"`
+		IdempotencyKey string          `json:"idempotency_key"`
 	}
 	id := uuid.New().String()
 	if err := json.NewDecoder(r.Body).Decode(&enqueueReq); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	existingJobId, exists, keyErr := h.q.CheckIfIdempotencyKeyExists(enqueueReq.IdempotencyKey)
+	if keyErr != nil {
+		http.Error(w, keyErr.Error(), http.StatusInternalServerError)
+		return
+	}
+	if exists {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]string{"id": existingJobId, "status": string(job.StatusPending)})
 		return
 	}
 	queueName := enqueueReq.QueueName
@@ -56,12 +67,13 @@ func (h *Handler) AddJob(w http.ResponseWriter, r *http.Request) {
 	}
 
 	_, _, err := h.q.Enqueue(job.Job{
-		ID:          id,
-		Payload:     enqueueReq.Payload,
-		Type:        enqueueReq.Type,
-		AvailableAt: time.Now().Add(time.Second * time.Duration(enqueueReq.DelaySeconds)),
-		Priority:    enqueueReq.Priority,
-		QueueName:   queueName,
+		ID:             id,
+		Payload:        enqueueReq.Payload,
+		Type:           enqueueReq.Type,
+		AvailableAt:    time.Now().Add(time.Second * time.Duration(enqueueReq.DelaySeconds)),
+		Priority:       enqueueReq.Priority,
+		QueueName:      queueName,
+		IdempotencyKey: enqueueReq.IdempotencyKey,
 	})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
