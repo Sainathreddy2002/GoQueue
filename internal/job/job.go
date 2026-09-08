@@ -28,4 +28,5 @@ type Job struct {
 	RetryAttempts int
 	AvailableAt   time.Time
 	Priority      int
+	QueueName     string
 }

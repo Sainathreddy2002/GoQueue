@@ -1,0 +1,1 @@
+ALTER TABLE jobs ADD COLUMN queue_name TEXT NOT NULL DEFAULT 'default';

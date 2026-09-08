@@ -7,12 +7,12 @@ import (
 	"time"
 )
 
-func Run(q *queue.PostgresQueue, c context.Context) error {
+func Run(q *queue.PostgresQueue, queueName string, c context.Context) error {
 	for {
 		if c.Err() != nil {
 			return nil
 		}
-		jobData, err := q.Claim()
+		jobData, err := q.Claim(queueName)
 		if err != nil {
 			if errors.Is(err, queue.NoJobToClaimErr) {
 				time.Sleep(10 * time.Millisecond)
@@ -54,7 +54,9 @@ func RunRequeueFailed(q *queue.PostgresQueue, c context.Context) {
 
 func StartPool(queue *queue.PostgresQueue, n int, c context.Context) {
 	for range n {
-		go Run(queue, c)
+		go Run(queue, "default", c)
+		go Run(queue, "email", c)
+		go Run(queue, "something", c)
 	}
 }
 

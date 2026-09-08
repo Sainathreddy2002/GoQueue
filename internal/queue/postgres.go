@@ -27,7 +27,7 @@ func (q *PostgresQueue) Enqueue(j job.Job) (string, job.Status, error) {
 	if priority == 0 {
 		priority = 2
 	}
-	_, err := q.db.Exec(`insert into jobs (id,type,payload,status,created_at,updated_at,error,max_retry,retry_attempts,available_at,priority) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, j.ID, j.Type, payloadDb, job.StatusPending, time.Now(), time.Now(), j.Error, 4, 0, j.AvailableAt, priority)
+	_, err := q.db.Exec(`insert into jobs (id,type,payload,status,created_at,updated_at,error,max_retry,retry_attempts,available_at,priority,queue_name) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, j.ID, j.Type, payloadDb, job.StatusPending, time.Now(), time.Now(), j.Error, 4, 0, j.AvailableAt, priority, j.QueueName)
 	if err != nil {
 		return "", "", err
 	}
@@ -49,13 +49,16 @@ func (q *PostgresQueue) Get(id string) (job.Job, error) {
 	return j, nil
 }
 
-func (q *PostgresQueue) Claim() (job.Job, error) {
+func (q *PostgresQueue) Claim(queueName string) (job.Job, error) {
+	if queueName == "" {
+		queueName = "default"
+	}
 	tx, txErr := q.db.Begin()
 	if txErr != nil {
 		return job.Job{}, txErr
 	}
 	var id string
-	err := tx.QueryRow(`select id from jobs where status='pending' and (available_at IS NULL or available_at<=NOW()) order by GREATEST(1,priority-FLOOR(EXTRACT(EPOCH FROM(NOW()-created_at))/30)) ASC, created_at ASC for update skip locked limit 1`).Scan(&id)
+	err := tx.QueryRow(`select id from jobs where status='pending' and (available_at IS NULL or available_at<=NOW()) and queue_name=$1 order by GREATEST(1,priority-FLOOR(EXTRACT(EPOCH FROM(NOW()-created_at))/30)) ASC, created_at ASC for update skip locked limit 1`, queueName).Scan(&id)
 	if err != nil {
 		tx.Rollback()
 		if err == sql.ErrNoRows {
