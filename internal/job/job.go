@@ -27,4 +27,5 @@ type Job struct {
 	MaxRetry      int
 	RetryAttempts int
 	AvailableAt   time.Time
+	Priority      int
 }

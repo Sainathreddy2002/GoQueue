@@ -36,6 +36,7 @@ func (h *Handler) AddJob(w http.ResponseWriter, r *http.Request) {
 		Type         string          `json:"type"`
 		Payload      json.RawMessage `json:"payload"`
 		DelaySeconds int             `json:"delay_seconds"`
+		Priority     int             `json:"priority"`
 	}
 	id := uuid.New().String()
 	if err := json.NewDecoder(r.Body).Decode(&enqueueReq); err != nil {
@@ -47,6 +48,7 @@ func (h *Handler) AddJob(w http.ResponseWriter, r *http.Request) {
 		Payload:     enqueueReq.Payload,
 		Type:        enqueueReq.Type,
 		AvailableAt: time.Now().Add(time.Second * time.Duration(enqueueReq.DelaySeconds)),
+		Priority:    enqueueReq.Priority,
 	})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)

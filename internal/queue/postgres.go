@@ -23,7 +23,11 @@ func (q *PostgresQueue) Enqueue(j job.Job) (string, job.Status, error) {
 	if payloadDb == nil {
 		payloadDb = []byte("{}")
 	}
-	_, err := q.db.Exec(`insert into jobs (id,type,payload,status,created_at,updated_at,error,max_retry,retry_attempts,available_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, j.ID, j.Type, payloadDb, job.StatusPending, time.Now(), time.Now(), j.Error, 4, 0, j.AvailableAt)
+	priority := j.Priority
+	if priority == 0 {
+		priority = 2
+	}
+	_, err := q.db.Exec(`insert into jobs (id,type,payload,status,created_at,updated_at,error,max_retry,retry_attempts,available_at,priority) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, j.ID, j.Type, payloadDb, job.StatusPending, time.Now(), time.Now(), j.Error, 4, 0, j.AvailableAt, priority)
 	if err != nil {
 		return "", "", err
 	}
@@ -33,7 +37,7 @@ func (q *PostgresQueue) Enqueue(j job.Job) (string, job.Status, error) {
 func (q *PostgresQueue) Get(id string) (job.Job, error) {
 	var j job.Job
 	var started_at sql.NullTime
-	err := q.db.QueryRow(`Select id,payload,type,status,created_at,updated_at,error,max_retry,retry_attempts,started_at from jobs where id=$1`, id).Scan(&j.ID, &j.Payload, &j.Type, &j.Status, &j.CreatedAt, &j.UpdatedAt, &j.Error, &j.MaxRetry, &j.RetryAttempts, &started_at)
+	err := q.db.QueryRow(`Select id,payload,type,status,created_at,updated_at,error,max_retry,retry_attempts,started_at,priority from jobs where id=$1`, id).Scan(&j.ID, &j.Payload, &j.Type, &j.Status, &j.CreatedAt, &j.UpdatedAt, &j.Error, &j.MaxRetry, &j.RetryAttempts, &started_at, &j.Priority)
 	if err != nil {
 		return job.Job{}, err
 	}
@@ -51,7 +55,7 @@ func (q *PostgresQueue) Claim() (job.Job, error) {
 		return job.Job{}, txErr
 	}
 	var id string
-	err := tx.QueryRow(`select id from jobs where status='pending' and (available_at IS NULL or available_at<=NOW()) for update skip locked limit 1`).Scan(&id)
+	err := tx.QueryRow(`select id from jobs where status='pending' and (available_at IS NULL or available_at<=NOW()) order by priority ASC, created_at ASC for update skip locked limit 1`).Scan(&id)
 	if err != nil {
 		tx.Rollback()
 		if err == sql.ErrNoRows {
