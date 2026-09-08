@@ -5,6 +5,7 @@ import (
 	"goqueue/internal/job"
 	"goqueue/internal/queue"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -32,8 +33,9 @@ func (h *Handler) GetJob(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) AddJob(w http.ResponseWriter, r *http.Request) {
 	var enqueueReq struct {
-		Type    string          `json:"type"`
-		Payload json.RawMessage `json:"payload"`
+		Type         string          `json:"type"`
+		Payload      json.RawMessage `json:"payload"`
+		DelaySeconds int             `json:"delay_seconds"`
 	}
 	id := uuid.New().String()
 	if err := json.NewDecoder(r.Body).Decode(&enqueueReq); err != nil {
@@ -41,9 +43,10 @@ func (h *Handler) AddJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, _, err := h.q.Enqueue(job.Job{
-		ID:      id,
-		Payload: enqueueReq.Payload,
-		Type:    enqueueReq.Type,
+		ID:          id,
+		Payload:     enqueueReq.Payload,
+		Type:        enqueueReq.Type,
+		AvailableAt: time.Now().Add(time.Second * time.Duration(enqueueReq.DelaySeconds)),
 	})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
