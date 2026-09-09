@@ -38,6 +38,7 @@ func main() {
 	mux.HandleFunc("GET /job", apiHandler.GetJob)
 	mux.HandleFunc("GET /failedJobs", apiHandler.ListFailed)
 	mux.HandleFunc("POST /retryJob/{id}", apiHandler.RetryFailed)
+	mux.HandleFunc("GET /stats", apiHandler.GetStats)
 
 	corsHandler := cors.New(cors.Options{
 		AllowedOrigins: []string{"*"},
@@ -45,12 +46,16 @@ func main() {
 		AllowedHeaders: []string{"Content-Type", "Authorization"},
 	}).Handler(mux)
 
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8000"
+	}
 	server := &http.Server{
-		Addr:    ":8000",
+		Addr:    ":" + port,
 		Handler: corsHandler,
 	}
 	go func() {
-		log.Println("Server started on 8000")
+		log.Println("Server started on", port)
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("Server error: %v", err)
 		}

@@ -12,6 +12,14 @@ type PostgresQueue struct {
 	db *sql.DB
 }
 
+type SatusStat struct {
+	pending    int
+	processing int
+	retrying   int
+	completed  int
+	failed     int
+}
+
 func NewPostgresQueue(db *sql.DB) *PostgresQueue {
 	return &PostgresQueue{
 		db: db,
@@ -179,4 +187,92 @@ func (q *PostgresQueue) RetryFailedJob(id string) (string, error) {
 		return "", errors.New("Max retries not reached yet")
 	}
 	return "success", nil
+}
+
+type QueueStatusCounts struct {
+	QueueName  string `json:"queue_name"`
+	Pending    int64  `json:"pending"`
+	Processing int64  `json:"processing"`
+	Retrying   int64  `json:"retrying"`
+	Completed  int64  `json:"completed"`
+	Failed     int64  `json:"failed"`
+}
+
+type Stats struct {
+	ByStatus map[string]int64    `json:"by_status"`
+	ByQueue  []QueueStatusCounts `json:"by_queue"`
+}
+
+func (q *PostgresQueue) GetStats() (Stats, error) {
+	stats := Stats{
+		ByStatus: map[string]int64{
+			string(job.StatusPending):    0,
+			string(job.StatusProcessing): 0,
+			string(job.StatusRetrying):   0,
+			string(job.StatusCompleted):  0,
+			string(job.StatusFailed):     0,
+		},
+		ByQueue: []QueueStatusCounts{},
+	}
+
+	// rows like: pending|12, completed|100
+	statusRows, err := q.db.Query(`SELECT status, count(*) FROM jobs GROUP BY status`)
+	if err != nil {
+		return Stats{}, err
+	}
+	defer statusRows.Close()
+	for statusRows.Next() {
+		var status string
+		var count int64
+		if scanErr := statusRows.Scan(&status, &count); scanErr != nil {
+			return Stats{}, scanErr
+		}
+		stats.ByStatus[status] = count
+	}
+	if err := statusRows.Err(); err != nil {
+		return Stats{}, err
+	}
+
+	// rows like: default|pending|10, email|completed|5
+	// fold into one object per queue_name
+	queueRows, err := q.db.Query(`SELECT queue_name, status, count(*) FROM jobs GROUP BY queue_name, status ORDER BY queue_name`)
+	if err != nil {
+		return Stats{}, err
+	}
+	defer queueRows.Close()
+
+	byName := map[string]*QueueStatusCounts{}
+	order := []string{}
+	for queueRows.Next() {
+		var queueName, status string
+		var count int64
+		if scanErr := queueRows.Scan(&queueName, &status, &count); scanErr != nil {
+			return Stats{}, scanErr
+		}
+		qc, ok := byName[queueName]
+		if !ok {
+			qc = &QueueStatusCounts{QueueName: queueName}
+			byName[queueName] = qc
+			order = append(order, queueName)
+		}
+		switch job.Status(status) {
+		case job.StatusPending:
+			qc.Pending = count
+		case job.StatusProcessing:
+			qc.Processing = count
+		case job.StatusRetrying:
+			qc.Retrying = count
+		case job.StatusCompleted:
+			qc.Completed = count
+		case job.StatusFailed:
+			qc.Failed = count
+		}
+	}
+	if err := queueRows.Err(); err != nil {
+		return Stats{}, err
+	}
+	for _, name := range order {
+		stats.ByQueue = append(stats.ByQueue, *byName[name])
+	}
+	return stats, nil
 }

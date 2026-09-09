@@ -106,3 +106,13 @@ func (h *Handler) RetryFailed(w http.ResponseWriter, r *http.Request) {
 	}
 	json.NewEncoder(w).Encode(msg)
 }
+
+func (h *Handler) GetStats(w http.ResponseWriter, r *http.Request) {
+	stats, err := h.q.GetStats()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(stats)
+}
