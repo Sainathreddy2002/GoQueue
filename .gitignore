@@ -1,0 +1,21 @@
+# Binaries
+/bench
+*.exe
+*.test
+*.out
+
+# Env & secrets
+.env
+.env.*
+!.env.example
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Coverage / temp
+coverage.*
+*.log
+tmp/

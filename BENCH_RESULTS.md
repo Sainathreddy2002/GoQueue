@@ -33,9 +33,9 @@ Measured 2026-12-09 on local Postgres. 10,000 jobs per run.
 
 Sleep floor is 100 jobs/s per worker. Claim is a sequential scan + sort (`FOR UPDATE SKIP LOCKED`), so 1 worker sits below that floor.
 
-## Never picked up twice
+## No duplicate claims across concurrent workers
 
-After each drain, every successful job wrote its ID to `job_results`.
+After each drain, every successful job wrote its ID to `job_results`. This checks that `FOR UPDATE SKIP LOCKED` did not hand the same pending job to two workers in the same run. Stuck-job requeue can still let a job run twice in rare cases (worker dies after side effects, before complete).
 
 ```sql
 SELECT count(*) FROM job_results;                          -- 10000
