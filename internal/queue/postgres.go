@@ -40,7 +40,11 @@ func (q *PostgresQueue) Enqueue(j job.Job) (string, job.Status, error) {
 	if priority == 0 {
 		priority = 2
 	}
-	_, err := q.db.Exec(`insert into jobs (id,type,payload,status,created_at,updated_at,error,max_retry,retry_attempts,available_at,priority,queue_name,idempotency_key) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, j.ID, j.Type, payloadDb, job.StatusPending, time.Now(), time.Now(), j.Error, 4, 0, j.AvailableAt, priority, j.QueueName, idempotencyKey)
+	maxRetry := j.MaxRetry
+	if maxRetry == 0 {
+		maxRetry = 4
+	}
+	_, err := q.db.Exec(`insert into jobs (id,type,payload,status,created_at,updated_at,error,max_retry,retry_attempts,available_at,priority,queue_name,idempotency_key) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, j.ID, j.Type, payloadDb, job.StatusPending, time.Now(), time.Now(), j.Error, maxRetry, 0, j.AvailableAt, priority, j.QueueName, idempotencyKey)
 	if err != nil {
 		return "", "", err
 	}
@@ -111,6 +115,11 @@ func (q *PostgresQueue) Claim(queueName string) (job.Job, error) {
 		return job.Job{}, err
 	}
 	return j, nil
+}
+
+func (q *PostgresQueue) RecordResult(jobID string) error {
+	_, err := q.db.Exec(`INSERT INTO job_results (job_id) VALUES ($1)`, jobID)
+	return err
 }
 
 func (q *PostgresQueue) CompleteJob(id string) error {
